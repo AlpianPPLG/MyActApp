@@ -1,0 +1,233 @@
+const db = require('../config/db');
+
+// Helper to format activity with tags and images
+const formatActivities = (rows) => {
+    const activities = {};
+
+    rows.forEach(row => {
+        if (!activities[row.id]) {
+            activities[row.id] = {
+                id: row.id,
+                title: row.title,
+                description: row.description,
+                category: row.category_id ? {
+                    id: row.category_id,
+                    name: row.category_name,
+                    color: row.category_color,
+                    icon: row.category_icon
+                } : null,
+                location: {
+                    name: row.location_name,
+                    lat: row.latitude,
+                    lng: row.longitude
+                },
+                metrics: {
+                    duration: row.duration_minutes,
+                    mood: row.mood_score
+                },
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+                tags: [],
+                images: []
+            };
+        }
+
+        // Add Tag if exists and not duplicate
+        if (row.tag_id) {
+            const tagExists = activities[row.id].tags.find(t => t.id === row.tag_id);
+            if (!tagExists) {
+                activities[row.id].tags.push({
+                    id: row.tag_id,
+                    name: row.tag_name
+                });
+            }
+        }
+
+        // Add Image if exists and not duplicate
+        if (row.image_id) {
+            const imageExists = activities[row.id].images.find(i => i.id === row.image_id);
+            if (!imageExists) {
+                activities[row.id].images.push({
+                    id: row.image_id,
+                    url: row.image_url,
+                    is_primary: row.is_primary
+                });
+            }
+        }
+    });
+
+    return Object.values(activities);
+};
+
+exports.getAllActivities = async (req, res) => {
+    const userId = req.user.id;
+    try {
+        const query = `
+      SELECT 
+        a.*, 
+        c.name as category_name, c.color as category_color, c.icon as category_icon,
+        t.id as tag_id, t.name as tag_name,
+        ai.id as image_id, ai.image_url, ai.is_primary
+      FROM activities a
+      LEFT JOIN categories c ON a.category_id = c.id
+      LEFT JOIN activity_tags at ON a.id = at.activity_id
+      LEFT JOIN tags t ON at.tag_id = t.id
+      LEFT JOIN activity_images ai ON a.id = ai.activity_id
+      WHERE a.user_id = ?
+      ORDER BY a.created_at DESC
+    `;
+        const [rows] = await db.query(query, [userId]);
+        const activities = formatActivities(rows);
+        res.json({ success: true, data: activities });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+exports.createActivity = async (req, res) => {
+    const {
+        title, description, category_id,
+        location_name, latitude, longitude,
+        duration_minutes, mood_score,
+        tags, images // images is array of URLs
+    } = req.body;
+
+    const userId = req.user.id;
+
+    if (!title) {
+        return res.status(400).json({ success: false, message: 'Title is required' });
+    }
+
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+
+        // Insert Activity
+        const [result] = await connection.query(
+            `INSERT INTO activities 
+       (user_id, category_id, title, description, location_name, latitude, longitude, duration_minutes, mood_score) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [userId, category_id || null, title, description, location_name, latitude, longitude, duration_minutes || 0, mood_score || null]
+        );
+
+        const activityId = result.insertId;
+
+        // Insert Tags
+        if (tags && Array.isArray(tags) && tags.length > 0) {
+            const [userTags] = await connection.query('SELECT id FROM tags WHERE user_id = ? AND id IN (?)', [userId, tags]);
+            const validTagIds = userTags.map(t => t.id);
+
+            if (validTagIds.length > 0) {
+                const tagValues = validTagIds.map(tagId => [activityId, tagId]);
+                await connection.query(
+                    'INSERT INTO activity_tags (activity_id, tag_id) VALUES ?',
+                    [tagValues]
+                );
+            }
+        }
+
+        // Insert Images
+        if (images && Array.isArray(images) && images.length > 0) {
+            const imageValues = images.map((url, index) => [activityId, url, index === 0]); // First image is primary
+            await connection.query(
+                'INSERT INTO activity_images (activity_id, image_url, is_primary) VALUES ?',
+                [imageValues]
+            );
+        }
+
+        await connection.commit();
+        res.status(201).json({ success: true, message: 'Activity created successfully', data: { id: activityId } });
+    } catch (error) {
+        await connection.rollback();
+        res.status(500).json({ success: false, message: error.message });
+    } finally {
+        connection.release();
+    }
+};
+
+exports.updateActivity = async (req, res) => {
+    const { id } = req.params;
+    const {
+        title, description, category_id,
+        location_name, latitude, longitude,
+        duration_minutes, mood_score,
+        tags, images
+    } = req.body;
+
+    const userId = req.user.id;
+
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+
+        const [check] = await connection.query('SELECT id FROM activities WHERE id = ? AND user_id = ?', [id, userId]);
+        if (check.length === 0) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: 'Activity not found or unauthorized' });
+        }
+
+        // Update Activity
+        await connection.query(
+            `UPDATE activities SET 
+       title = ?, description = ?, category_id = ?, 
+       location_name = ?, latitude = ?, longitude = ?, 
+       duration_minutes = ?, mood_score = ? 
+       WHERE id = ?`,
+            [title, description, category_id || null, location_name, latitude, longitude, duration_minutes, mood_score, id]
+        );
+
+        // Update Tags
+        if (tags && Array.isArray(tags)) {
+            await connection.query('DELETE FROM activity_tags WHERE activity_id = ?', [id]);
+            if (tags.length > 0) {
+                const [userTags] = await connection.query('SELECT id FROM tags WHERE user_id = ? AND id IN (?)', [userId, tags]);
+                const validTagIds = userTags.map(t => t.id);
+                if (validTagIds.length > 0) {
+                    const tagValues = validTagIds.map(tagId => [id, tagId]);
+                    await connection.query('INSERT INTO activity_tags (activity_id, tag_id) VALUES ?', [tagValues]);
+                }
+            }
+        }
+
+        // Update Images (Replace all for simplicity, or could implement add/remove logic)
+        if (images && Array.isArray(images)) {
+            await connection.query('DELETE FROM activity_images WHERE activity_id = ?', [id]);
+            if (images.length > 0) {
+                const imageValues = images.map((url, index) => [id, url, index === 0]);
+                await connection.query('INSERT INTO activity_images (activity_id, image_url, is_primary) VALUES ?', [imageValues]);
+            }
+        }
+
+        await connection.commit();
+        res.json({ success: true, message: 'Activity updated successfully' });
+    } catch (error) {
+        await connection.rollback();
+        res.status(500).json({ success: false, message: error.message });
+    } finally {
+        connection.release();
+    }
+};
+
+exports.deleteActivity = async (req, res) => {
+    const { id } = req.params;
+    const userId = req.user.id;
+
+    try {
+        const [result] = await db.query('DELETE FROM activities WHERE id = ? AND user_id = ?', [id, userId]);
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ success: false, message: 'Activity not found or unauthorized' });
+        }
+        res.json({ success: true, message: 'Activity deleted successfully' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+exports.uploadImage = (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({ success: false, message: 'No file uploaded' });
+    }
+    const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+    const imageUrl = `${baseUrl}/uploads/${req.file.filename}`;
+    res.json({ success: true, message: 'Image uploaded successfully', data: { imageUrl } });
+};
