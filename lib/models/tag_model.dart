@@ -14,9 +14,9 @@ class TagModel {
   factory TagModel.fromJson(Map<String, dynamic> json) {
     return TagModel(
       id: json['id'] as int,
-      userId: json['user_id'] as int,
+      userId: json['user_id'] as int? ?? 0,
       name: json['name'] as String,
-      createdAt: DateTime.parse(json['created_at'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String? ?? DateTime.now().toIso8601String()),
     );
   }
 

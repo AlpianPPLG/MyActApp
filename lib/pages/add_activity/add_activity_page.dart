@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../config/theme.dart';
 import '../../providers/activity_provider.dart';
 import '../../providers/category_provider.dart';
@@ -29,7 +30,7 @@ class _AddActivityPageState extends ConsumerState<AddActivityPage> {
   int? _selectedCategoryId;
   List<int> _selectedTagIds = [];
   int _moodScore = 3;
-  List<File> _selectedImages = [];
+  List<XFile> _selectedImages = [];
   List<String> _uploadedImageUrls = [];
   bool _isUploading = false;
 
@@ -67,10 +68,41 @@ class _AddActivityPageState extends ConsumerState<AddActivityPage> {
 
     final List<XFile> images = await _picker.pickMultiImage();
     if (images.isNotEmpty) {
+      List<String> errors = [];
+      List<XFile> validImages = [];
+
+      for (var image in images) {
+        // Check size
+        final size = await image.length();
+        if (size > AppConstants.maxImageSize) {
+          errors.add('Image too large: ${(size / 1024 / 1024).toStringAsFixed(2)}MB. Max 5MB.');
+          continue;
+        }
+
+        // Check extension
+        final ext = image.name.split('.').last.toLowerCase();
+        if (!AppConstants.allowedImageTypes.contains(ext)) {
+          errors.add('Invalid format: $ext. Only JPG & PNG allowed.');
+          continue;
+        }
+
+        validImages.add(image);
+      }
+
+      if (errors.isNotEmpty && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errors.join('\n')),
+            backgroundColor: AppTheme.errorColor,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+
       setState(() {
-        for (var image in images) {
+        for (var image in validImages) {
           if (_selectedImages.length < AppConstants.maxImagesPerActivity) {
-            _selectedImages.add(File(image.path));
+            _selectedImages.add(image);
           }
         }
       });
@@ -84,7 +116,7 @@ class _AddActivityPageState extends ConsumerState<AddActivityPage> {
 
     try {
       for (var imageFile in _selectedImages) {
-        final imageUrl = await ref.read(activityProvider.notifier).uploadImage(imageFile.path);
+        final imageUrl = await ref.read(activityProvider.notifier).uploadImage(imageFile);
         _uploadedImageUrls.add(imageUrl);
       }
     } catch (e) {
@@ -382,12 +414,19 @@ class _AddActivityPageState extends ConsumerState<AddActivityPage> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          _selectedImages[index],
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          height: double.infinity,
-                        ),
+                        child: kIsWeb
+                            ? Image.network(
+                                _selectedImages[index].path,
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                height: double.infinity,
+                              )
+                            : Image.file(
+                                File(_selectedImages[index].path),
+                                fit: BoxFit.cover,
+                                width: double.infinity,
+                                height: double.infinity,
+                              ),
                       ),
                       Positioned(
                         top: 4,

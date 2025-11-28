@@ -19,12 +19,14 @@ const activityRoutes = require('./routes/activity_routes');
 const tagRoutes = require('./routes/tag_routes');
 const categoryRoutes = require('./routes/category_routes');
 const goalRoutes = require('./routes/goal_routes');
+const analyticsRoutes = require('./routes/analytics_routes');
 
 app.use('/auth', authRoutes);
 app.use('/activity', activityRoutes);
 app.use('/tag', tagRoutes);
 app.use('/category', categoryRoutes);
 app.use('/goal', goalRoutes);
+app.use('/analytics', analyticsRoutes);
 
 // Root Route
 app.get('/', (req, res) => {

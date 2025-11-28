@@ -16,27 +16,32 @@ class ApiConfig {
   static const String deleteAccount = '/auth/account';
   
   // Activity Endpoints
-  static const String activities = '/activity/all';
-  static const String createActivity = '/activity/create';
+  static const String activities = '/activity';
+  static const String createActivity = '/activity';
   static String updateActivity(int id) => '/activity/$id';
   static String deleteActivity(int id) => '/activity/$id';
   static const String uploadImage = '/activity/upload';
   
   // Tag Endpoints
-  static const String tags = '/tag/all';
-  static const String createTag = '/tag/create';
+  static const String tags = '/tag';
+  static const String createTag = '/tag';
   static String deleteTag(int id) => '/tag/$id';
   
   // Category Endpoints
-  static const String categories = '/category/all';
-  static const String createCategory = '/category/create';
+  static const String categories = '/category';
+  static const String createCategory = '/category';
   static String updateCategory(int id) => '/category/$id';
   static String deleteCategory(int id) => '/category/$id';
   
   // Goal Endpoints
-  static const String goals = '/goal/all';
-  static const String createGoal = '/goal/create';
+  static const String goals = '/goal';
+  static const String createGoal = '/goal';
   static String deleteGoal(int id) => '/goal/$id';
+  
+  // Analytics Endpoints
+  static const String moodTrend = '/analytics/mood-trend';
+  static const String categoryDistribution = '/analytics/category-distribution';
+  static const String activityHeatmap = '/analytics/heatmap';
   
   // Timeouts
   static const Duration connectTimeout = Duration(seconds: 30);

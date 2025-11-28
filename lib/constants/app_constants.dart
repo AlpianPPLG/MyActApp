@@ -17,7 +17,7 @@ class AppConstants {
   // Image
   static const int maxImageSize = 5 * 1024 * 1024; // 5MB
   static const int maxImagesPerActivity = 10;
-  static const List<String> allowedImageTypes = ['jpg', 'jpeg', 'png', 'webp'];
+  static const List<String> allowedImageTypes = ['jpg', 'jpeg', 'png'];
   
   // Mood Scores
   static const Map<int, String> moodLabels = {
