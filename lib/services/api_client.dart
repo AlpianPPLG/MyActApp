@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../config/api_config.dart';
 import '../constants/app_constants.dart';
@@ -112,13 +114,21 @@ class ApiClient {
   // Upload File
   Future<Response> uploadFile(
     String path,
-    String filePath, {
+    XFile file, {
     String fieldName = 'image',
     Map<String, dynamic>? data,
   }) async {
     try {
+      MultipartFile multipartFile;
+      if (kIsWeb) {
+        final bytes = await file.readAsBytes();
+        multipartFile = MultipartFile.fromBytes(bytes, filename: file.name);
+      } else {
+        multipartFile = await MultipartFile.fromFile(file.path, filename: file.name);
+      }
+
       final formData = FormData.fromMap({
-        fieldName: await MultipartFile.fromFile(filePath),
+        fieldName: multipartFile,
         ...?data,
       });
 

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/activity_model.dart';
 import '../services/activity_service.dart';
 
@@ -10,22 +11,38 @@ class ActivityState {
   final bool isLoading;
   final List<ActivityModel> activities;
   final String? error;
+  final int currentPage;
+  final int totalPages;
+  final int total;
+  final bool hasMore;
 
   ActivityState({
     this.isLoading = false,
     this.activities = const [],
     this.error,
+    this.currentPage = 1,
+    this.totalPages = 1,
+    this.total = 0,
+    this.hasMore = false,
   });
 
   ActivityState copyWith({
     bool? isLoading,
     List<ActivityModel>? activities,
     String? error,
+    int? currentPage,
+    int? totalPages,
+    int? total,
+    bool? hasMore,
   }) {
     return ActivityState(
       isLoading: isLoading ?? this.isLoading,
       activities: activities ?? this.activities,
       error: error,
+      currentPage: currentPage ?? this.currentPage,
+      totalPages: totalPages ?? this.totalPages,
+      total: total ?? this.total,
+      hasMore: hasMore ?? this.hasMore,
     );
   }
 }
@@ -38,13 +55,53 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     loadActivities();
   }
 
-  Future<void> loadActivities() async {
+  Future<void> loadActivities({
+    int page = 1,
+    int limit = 10,
+    String? search,
+    int? categoryId,
+    int? moodScore,
+    String? startDate,
+    String? endDate,
+    List<int>? tagIds,
+    bool append = false,
+  }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final activities = await _activityService.getAllActivities();
+      final result = await _activityService.getAllActivities(
+        page: page,
+        limit: limit,
+        search: search,
+        categoryId: categoryId,
+        moodScore: moodScore,
+        startDate: startDate,
+        endDate: endDate,
+        tagIds: tagIds,
+      );
+
+      final activities = result['activities'] as List<ActivityModel>;
+      final pagination = result['pagination'] as Map<String, dynamic>;
+
+      // Safe int conversion
+      final currentPageNum = pagination['page'] is int 
+          ? pagination['page'] as int
+          : int.tryParse(pagination['page']?.toString() ?? '1') ?? 1;
+      final totalPagesNum = pagination['pages'] is int 
+          ? pagination['pages'] as int
+          : int.tryParse(pagination['pages']?.toString() ?? '1') ?? 1;
+      final totalCount = pagination['total'] is int 
+          ? pagination['total'] as int
+          : int.tryParse(pagination['total']?.toString() ?? '0') ?? 0;
+
       state = state.copyWith(
         isLoading: false,
-        activities: activities,
+        activities: append 
+            ? [...state.activities, ...activities]
+            : activities,
+        currentPage: currentPageNum,
+        totalPages: totalPagesNum,
+        total: totalCount,
+        hasMore: currentPageNum < totalPagesNum,
       );
     } catch (e) {
       state = state.copyWith(
@@ -142,8 +199,8 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     }
   }
 
-  Future<String> uploadImage(String filePath) async {
-    return await _activityService.uploadImage(filePath);
+  Future<String> uploadImage(XFile file) async {
+    return await _activityService.uploadImage(file);
   }
 }
 

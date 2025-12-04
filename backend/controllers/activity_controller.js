@@ -12,9 +12,11 @@ const formatActivities = (rows) => {
                 description: row.description,
                 category: row.category_id ? {
                     id: row.category_id,
+                    user_id: row.category_user_id,
                     name: row.category_name,
                     color: row.category_color,
-                    icon: row.category_icon
+                    icon: row.category_icon,
+                    created_at: row.category_created_at
                 } : null,
                 location: {
                     name: row.location_name,
@@ -38,7 +40,9 @@ const formatActivities = (rows) => {
             if (!tagExists) {
                 activities[row.id].tags.push({
                     id: row.tag_id,
-                    name: row.tag_name
+                    user_id: row.tag_user_id,
+                    name: row.tag_name,
+                    created_at: row.tag_created_at
                 });
             }
         }
@@ -49,8 +53,10 @@ const formatActivities = (rows) => {
             if (!imageExists) {
                 activities[row.id].images.push({
                     id: row.image_id,
+                    activity_id: row.id,
                     url: row.image_url,
-                    is_primary: row.is_primary
+                    is_primary: row.is_primary,
+                    created_at: row.image_created_at
                 });
             }
         }
@@ -61,24 +67,178 @@ const formatActivities = (rows) => {
 
 exports.getAllActivities = async (req, res) => {
     const userId = req.user.id;
+    const {
+        page = 1,
+        limit = 10,
+        search,
+        category_id,
+        mood_score,
+        start_date,
+        end_date,
+        tags // comma separated tag IDs
+    } = req.query;
+
+    const offset = (page - 1) * limit;
+
     try {
-        const query = `
+        let query = `
       SELECT 
         a.*, 
         c.name as category_name, c.color as category_color, c.icon as category_icon,
+        c.user_id as category_user_id, c.created_at as category_created_at,
         t.id as tag_id, t.name as tag_name,
-        ai.id as image_id, ai.image_url, ai.is_primary
+        t.user_id as tag_user_id, t.created_at as tag_created_at,
+        ai.id as image_id, ai.image_url, ai.is_primary, ai.created_at as image_created_at
       FROM activities a
       LEFT JOIN categories c ON a.category_id = c.id
       LEFT JOIN activity_tags at ON a.id = at.activity_id
       LEFT JOIN tags t ON at.tag_id = t.id
       LEFT JOIN activity_images ai ON a.id = ai.activity_id
       WHERE a.user_id = ?
-      ORDER BY a.created_at DESC
     `;
-        const [rows] = await db.query(query, [userId]);
+
+        const params = [userId];
+
+        // Search
+        if (search) {
+            query += ` AND (a.title LIKE ? OR a.description LIKE ?)`;
+            params.push(`%${search}%`, `%${search}%`);
+        }
+
+        // Filters
+        if (category_id) {
+            query += ` AND a.category_id = ?`;
+            params.push(category_id);
+        }
+
+        if (mood_score) {
+            query += ` AND a.mood_score = ?`;
+            params.push(mood_score);
+        }
+
+        if (start_date) {
+            query += ` AND a.created_at >= ?`;
+            params.push(start_date);
+        }
+
+        if (end_date) {
+            query += ` AND a.created_at <= ?`;
+            params.push(end_date);
+        }
+
+        // Tag Filter (Complex because of Join)
+        // This simple approach filters rows, but might exclude other tags of the same activity.
+        // For correct filtering while keeping all tags, we usually filter IDs first.
+        if (tags) {
+            const tagIds = tags.split(',').map(id => parseInt(id));
+            if (tagIds.length > 0) {
+                // Subquery to find activity IDs that have ALL/ANY of the tags
+                // Here we use IN, so it matches if it has at least one of the tags
+                query += ` AND a.id IN (SELECT activity_id FROM activity_tags WHERE tag_id IN (?))`;
+                params.push(tagIds);
+            }
+        }
+
+        // Pagination (Applied to the main activity list, not the joined rows)
+        // We need to get the IDs first to paginate correctly with joins
+        const countQuery = `SELECT COUNT(DISTINCT a.id) as total FROM activities a WHERE a.user_id = ? ${query.substring(query.indexOf('AND', query.indexOf('WHERE')) + 3 || query.length)}`;
+        // Note: The substring logic above is a bit risky for string manipulation. 
+        // Better approach: Build the WHERE clause separately.
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+
+    // RE-IMPLEMENTATION WITH CLEANER LOGIC
+    try {
+        let whereClause = 'WHERE a.user_id = ?';
+        const params = [userId];
+
+        if (search) {
+            whereClause += ` AND (a.title LIKE ? OR a.description LIKE ?)`;
+            params.push(`%${search}%`, `%${search}%`);
+        }
+        if (category_id) {
+            whereClause += ` AND a.category_id = ?`;
+            params.push(category_id);
+        }
+        if (mood_score) {
+            whereClause += ` AND a.mood_score = ?`;
+            params.push(mood_score);
+        }
+        if (start_date) {
+            whereClause += ` AND a.created_at >= ?`;
+            params.push(start_date);
+        }
+        if (end_date) {
+            whereClause += ` AND a.created_at <= ?`;
+            params.push(end_date + ' 23:59:59'); // Include the whole end day
+        }
+        if (tags) {
+            const tagIds = tags.split(',');
+            whereClause += ` AND a.id IN (SELECT activity_id FROM activity_tags WHERE tag_id IN (?))`;
+            params.push(tagIds);
+        }
+
+        // 1. Get Total Count
+        const [countResult] = await db.query(
+            `SELECT COUNT(*) as total FROM activities a ${whereClause}`,
+            params
+        );
+        const total = countResult[0].total;
+
+        // 2. Get Paginated IDs
+        const [idRows] = await db.query(
+            `SELECT a.id FROM activities a ${whereClause} ORDER BY a.created_at DESC LIMIT ? OFFSET ?`,
+            [...params, parseInt(limit), parseInt(offset)]
+        );
+
+        if (idRows.length === 0) {
+            return res.json({
+                success: true,
+                data: [],
+                pagination: {
+                    page: parseInt(page),
+                    limit: parseInt(limit),
+                    total,
+                    pages: Math.ceil(total / limit)
+                }
+            });
+        }
+
+        const activityIds = idRows.map(row => row.id);
+
+        // 3. Get Full Data for these IDs
+        const query = `
+            SELECT 
+                a.*, 
+                c.name as category_name, c.color as category_color, c.icon as category_icon,
+                c.user_id as category_user_id, c.created_at as category_created_at,
+                t.id as tag_id, t.name as tag_name,
+                t.user_id as tag_user_id, t.created_at as tag_created_at,
+                ai.id as image_id, ai.image_url, ai.is_primary, ai.created_at as image_created_at
+            FROM activities a
+            LEFT JOIN categories c ON a.category_id = c.id
+            LEFT JOIN activity_tags at ON a.id = at.activity_id
+            LEFT JOIN tags t ON at.tag_id = t.id
+            LEFT JOIN activity_images ai ON a.id = ai.activity_id
+            WHERE a.id IN (?)
+            ORDER BY a.created_at DESC
+        `;
+
+        const [rows] = await db.query(query, [activityIds]);
         const activities = formatActivities(rows);
-        res.json({ success: true, data: activities });
+
+        res.json({
+            success: true,
+            data: activities,
+            pagination: {
+                page: parseInt(page),
+                limit: parseInt(limit),
+                total,
+                pages: Math.ceil(total / limit)
+            }
+        });
+
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

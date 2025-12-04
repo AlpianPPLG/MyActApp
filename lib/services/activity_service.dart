@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart';
 import '../config/api_config.dart';
 import '../models/activity_model.dart';
 import 'api_client.dart';
@@ -5,13 +6,73 @@ import 'api_client.dart';
 class ActivityService {
   final ApiClient _apiClient = ApiClient();
 
-  // Get All Activities
-  Future<List<ActivityModel>> getAllActivities() async {
-    final response = await _apiClient.get(ApiConfig.activities);
+  // Get All Activities with Pagination and Filters
+  Future<Map<String, dynamic>> getAllActivities({
+    int page = 1,
+    int limit = 10,
+    String? search,
+    int? categoryId,
+    int? moodScore,
+    String? startDate,
+    String? endDate,
+    List<int>? tagIds,
+  }) async {
+    final queryParams = <String, dynamic>{
+      'page': page.toString(),
+      'limit': limit.toString(),
+    };
+
+    if (search != null && search.isNotEmpty) {
+      queryParams['search'] = search;
+    }
+    if (categoryId != null) {
+      queryParams['category_id'] = categoryId.toString();
+    }
+    if (moodScore != null) {
+      queryParams['mood_score'] = moodScore.toString();
+    }
+    if (startDate != null) {
+      queryParams['start_date'] = startDate;
+    }
+    if (endDate != null) {
+      queryParams['end_date'] = endDate;
+    }
+    if (tagIds != null && tagIds.isNotEmpty) {
+      queryParams['tags'] = tagIds.join(',');
+    }
+
+    final response = await _apiClient.get(
+      ApiConfig.activities,
+      queryParameters: queryParams,
+    );
 
     if (response.data['success'] == true) {
       final List<dynamic> data = response.data['data'] as List<dynamic>;
-      return data.map((json) => ActivityModel.fromJson(json)).toList();
+      final activities = data.map((json) => ActivityModel.fromJson(json)).toList();
+      
+      // Safe pagination parsing
+      final paginationData = response.data['pagination'] as Map<String, dynamic>?;
+      final pagination = <String, dynamic>{};
+      
+      if (paginationData != null) {
+        pagination['page'] = (paginationData['page'] is int) 
+            ? paginationData['page'] 
+            : int.tryParse(paginationData['page'].toString()) ?? 1;
+        pagination['limit'] = (paginationData['limit'] is int) 
+            ? paginationData['limit'] 
+            : int.tryParse(paginationData['limit'].toString()) ?? 10;
+        pagination['total'] = (paginationData['total'] is int) 
+            ? paginationData['total'] 
+            : int.tryParse(paginationData['total'].toString()) ?? 0;
+        pagination['pages'] = (paginationData['pages'] is int) 
+            ? paginationData['pages'] 
+            : int.tryParse(paginationData['pages'].toString()) ?? 1;
+      }
+      
+      return {
+        'activities': activities,
+        'pagination': pagination,
+      };
     } else {
       throw response.data['message'] ?? 'Failed to load activities';
     }
@@ -50,7 +111,9 @@ class ActivityService {
 
     if (response.data['success'] == true) {
       // Fetch the created activity
-      return await getAllActivities().then((list) => list.first);
+      final result = await getAllActivities(limit: 1);
+      final activities = result['activities'] as List<ActivityModel>;
+      return activities.first;
     } else {
       throw response.data['message'] ?? 'Failed to create activity';
     }
@@ -103,10 +166,10 @@ class ActivityService {
   }
 
   // Upload Image
-  Future<String> uploadImage(String filePath) async {
+  Future<String> uploadImage(XFile file) async {
     final response = await _apiClient.uploadFile(
       ApiConfig.uploadImage,
-      filePath,
+      file,
       fieldName: 'image',
     );
 

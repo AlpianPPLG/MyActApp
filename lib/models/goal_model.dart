@@ -1,5 +1,3 @@
-import 'category_model.dart';
-
 class GoalModel {
   final int id;
   final int userId;
@@ -7,12 +5,19 @@ class GoalModel {
   final String title;
   final int targetCount;
   final int targetDurationMinutes;
-  final String periodType;
+  final String periodType; // daily, weekly, monthly
   final DateTime? startDate;
   final DateTime? endDate;
   final bool isActive;
   final DateTime createdAt;
-  final CategoryModel? category;
+  
+  // Additional fields from API
+  final String? categoryName;
+  final String? categoryColor;
+  final String? categoryIcon;
+  final int? currentCount;
+  final int? currentDuration;
+  final double? progressPercentage;
 
   GoalModel({
     required this.id,
@@ -26,7 +31,12 @@ class GoalModel {
     this.endDate,
     required this.isActive,
     required this.createdAt,
-    this.category,
+    this.categoryName,
+    this.categoryColor,
+    this.categoryIcon,
+    this.currentCount,
+    this.currentDuration,
+    this.progressPercentage,
   });
 
   factory GoalModel.fromJson(Map<String, dynamic> json) {
@@ -37,25 +47,25 @@ class GoalModel {
       title: json['title'] as String,
       targetCount: json['target_count'] as int? ?? 0,
       targetDurationMinutes: json['target_duration_minutes'] as int? ?? 0,
-      periodType: json['period_type'] as String? ?? 'weekly',
+      periodType: json['period_type'] as String,
       startDate: json['start_date'] != null 
-          ? DateTime.parse(json['start_date'] as String)
+          ? DateTime.parse(json['start_date'] as String) 
           : null,
       endDate: json['end_date'] != null 
-          ? DateTime.parse(json['end_date'] as String)
+          ? DateTime.parse(json['end_date'] as String) 
           : null,
-      isActive: json['is_active'] as bool? ?? true,
+      isActive: json['is_active'] is int 
+          ? (json['is_active'] as int) == 1 
+          : (json['is_active'] as bool? ?? true),
       createdAt: DateTime.parse(json['created_at'] as String),
-      category: json['category_name'] != null
-          ? CategoryModel(
-              id: json['category_id'] as int? ?? 0,
-              userId: json['user_id'] as int,
-              name: json['category_name'] as String,
-              icon: 'flag',
-              color: json['category_color'] as String? ?? '0xFF2196F3',
-              createdAt: DateTime.now(),
-            )
-          : null,
+      categoryName: json['category_name'] as String?,
+      categoryColor: json['category_color'] as String?,
+      categoryIcon: json['category_icon'] as String?,
+      currentCount: json['current_count'] as int?,
+      currentDuration: json['current_duration'] as int?,
+      progressPercentage: json['progress_percentage'] is int
+          ? (json['progress_percentage'] as int).toDouble()
+          : json['progress_percentage'] as double?,
     );
   }
 

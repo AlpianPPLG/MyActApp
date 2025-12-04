@@ -34,8 +34,12 @@ class ActivityMetrics {
 
   factory ActivityMetrics.fromJson(Map<String, dynamic> json) {
     return ActivityMetrics(
-      duration: json['duration'] as int?,
-      mood: json['mood'] as int?,
+      duration: json['duration'] is int
+          ? json['duration'] as int
+          : int.tryParse(json['duration']?.toString() ?? ''),
+      mood: json['mood'] is int
+          ? json['mood'] as int
+          : int.tryParse(json['mood']?.toString() ?? ''),
     );
   }
 
@@ -74,7 +78,9 @@ class ActivityModel {
 
   factory ActivityModel.fromJson(Map<String, dynamic> json) {
     return ActivityModel(
-      id: json['id'] as int,
+      id: json['id'] is int
+          ? json['id'] as int
+          : int.parse(json['id'].toString()),
       title: json['title'] as String,
       description: json['description'] as String?,
       category: json['category'] != null 
